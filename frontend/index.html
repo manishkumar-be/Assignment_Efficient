@@ -82,17 +82,17 @@
     barsEl.innerHTML = "";
   }
 
-  function bars(top3) {
-    for (const t of top3) {
-      const row = document.createElement("div");
-      row.className = "row";
-      const pct = (t.probability * 100).toFixed(1) + "%";
-      row.innerHTML = `<span></span><div class="track"><div class="fill"></div></div><span class="pct"></span>`;
-      row.children[0].textContent = t.label.charAt(0).toUpperCase() + t.label.slice(1);
-      row.querySelector(".fill").style.width = (t.probability * 100) + "%";
-      row.children[2].textContent = pct;
-      barsEl.appendChild(row);
-    }
+  function topOne(j) {
+    // Only the single best class; hidden for "unknown", where a guess would mislead.
+    if (j.status === "unknown" || !j.top3 || !j.top3.length) return;
+    const t = j.top3[0];
+    const row = document.createElement("div");
+    row.className = "row";
+    row.innerHTML = `<span></span><div class="track"><div class="fill"></div></div><span class="pct"></span>`;
+    row.children[0].textContent = t.label.charAt(0).toUpperCase() + t.label.slice(1);
+    row.querySelector(".fill").style.width = (t.probability * 100) + "%";
+    row.children[2].textContent = (t.probability * 100).toFixed(1) + "%";
+    barsEl.appendChild(row);
   }
 
   async function classify(file) {
@@ -110,7 +110,7 @@
       const j = await r.json();
       if (!r.ok) return show("unknown", "Error: " + (j.detail || r.status));
       show(j.status, j.message);
-      bars(j.top3);
+      topOne(j);
     } catch (e) {
       show("unknown", "Could not reach the server. It may be waking up; try again in a minute.");
     }
