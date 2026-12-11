@@ -75,7 +75,8 @@ def main():
           f"novelty > {A.M.novelty['threshold']:.4f}\n")
 
     known_paths, truth = [], []
-    for d in sorted(p for p in Path(a.known).iterdir() if p.is_dir()):
+    unf = A.UNFAMILIAR_CLASS
+    for d in sorted(p for p in Path(a.known).iterdir() if p.is_dir() and p.name.lower() != unf):
         ps = images(d, a.max_per_group // 10 + 1)
         known_paths += ps
         truth += [d.name.lower()] * len(ps)
@@ -83,6 +84,8 @@ def main():
     print(line("KNOWN animals", ks))
 
     groups = [d for d in sorted(Path(a.unknown).iterdir()) if d.is_dir()] or [Path(a.unknown)]
+    if (Path(a.known) / unf).is_dir():          # the trained "unfamiliar" class's test images
+        groups.append(Path(a.known) / unf)
     uscore_all = []
     for g in groups:
         us, uscore = run(images(g, a.max_per_group))

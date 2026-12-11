@@ -69,6 +69,8 @@ def main():
     ap.add_argument("--calib", type=int, default=100)
     ap.add_argument("--keep", type=float, default=0.95,
                     help="share of normal known photos that must NOT be called unknown")
+    ap.add_argument("--exclude", default="unfamiliar",
+                    help="class folder to leave out of the memory (the 11th 'unfamiliar' class)")
     ap.add_argument("--batch", type=int, default=32, help="lower it if you run out of memory")
     ap.add_argument("--out", default="novelty.npz")
     a = ap.parse_args()
@@ -78,14 +80,16 @@ def main():
     fm = feature_model(model)
     rng = random.Random(0)
     bank_paths, calib_paths = [], []
-    for d in sorted(p for p in Path(a.data).iterdir() if p.is_dir()):
+    skip = a.exclude.lower()
+    for d in sorted(p for p in Path(a.data).iterdir() if p.is_dir() and p.name.lower() != skip):
         ps = images(d)
         rng.shuffle(ps)
         bank_paths += ps[:a.per_class]
         if not a.calib_data:
             calib_paths += ps[a.per_class:a.per_class + a.calib]
     if a.calib_data:
-        for d in sorted(p for p in Path(a.calib_data).iterdir() if p.is_dir()):
+        for d in sorted(p for p in Path(a.calib_data).iterdir()
+                        if p.is_dir() and p.name.lower() != skip):
             ps = images(d)
             rng.shuffle(ps)
             calib_paths += ps[:a.calib]

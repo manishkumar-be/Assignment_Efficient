@@ -3,13 +3,15 @@ Animal classifier web app: serves the page at "/" and the model at "/predict".
 
 Files in backend/:
     model.tflite       required  EfficientNet-B2 (outputs: class probabilities + pooled features)
-    class_names.json   required  the 10 class names, in training order
+    class_names.json   required  the class names, in training order (10 animals, or
+                                 10 animals + "unfamiliar" for an 11-class model)
     novelty.npz        expected  reference features for the unfamiliar-image check
 The page is ../frontend/index.html, served at "/" (it can also be hosted on its own).
 
 Decision order for every image:
     1. run the TFLite model -> class probabilities + image features
     2. novelty check (novelty.npz): too far from all training photos  -> "unknown"
+    2b. 11-class model: top class is "unfamiliar" (UNFAMILIAR_CLASS)   -> "unknown"
     3. confidence <  UNKNOWN_BELOW        (default 0.30)               -> "unknown"
     4. confidence >= KNOWN_MIN_CONFIDENCE (default 0.80)               -> "known"
     5. otherwise                                                       -> "uncertain"
@@ -48,6 +50,7 @@ def _threshold(name: str, default: float) -> float:
     return v
 
 
+UNFAMILIAR_CLASS = os.environ.get("UNFAMILIAR_CLASS", "unfamiliar").strip().lower()
 KNOWN_MIN = _threshold("KNOWN_MIN_CONFIDENCE", 0.80)
 UNKNOWN_BELOW = _threshold("UNKNOWN_BELOW", 0.30)
 if UNKNOWN_BELOW > KNOWN_MIN:
@@ -70,6 +73,8 @@ class Model:
         self.classes: list[str] = []
         self.size = 260
         self.novelty = None
+        self.unfamiliar_idx = None
+        self.animal_idx: list[int] = []
         self.lock = threading.Lock()
 
     def load(self):
@@ -79,6 +84,9 @@ class Model:
         else:
             try:
                 self.classes = [str(c) for c in json.loads(names_path.read_text())]
+                self.unfamiliar_idx = next((i for i, c in enumerate(self.classes)
+                                            if c.lower() == UNFAMILIAR_CLASS), None)
+                self.animal_idx = [i for i in range(len(self.classes)) if i != self.unfamiliar_idx]
             except Exception as e:
                 self.errors.append(f"class_names.json could not be read: {e}")
         if not model_path.exists():
@@ -179,13 +187,18 @@ def prepare(data: bytes, size: int) -> np.ndarray:
 
 
 def decide(probs: np.ndarray, novelty) -> dict:
-    order = np.argsort(probs)[::-1]
-    conf = float(probs[order[0]])
-    label = M.classes[order[0]]
-    top3 = [{"label": M.classes[i], "probability": round(float(probs[i]), 4)} for i in order[:3]]
+    top = int(np.argmax(probs))
+    # animal classes only: "unfamiliar" is never shown as an animal or in the top 3
+    animals = sorted(M.animal_idx, key=lambda i: probs[i], reverse=True)
+    best = animals[0]
+    conf = float(probs[top]) if top == M.unfamiliar_idx else float(probs[best])
+    label = M.classes[best]
+    top3 = [{"label": M.classes[i], "probability": round(float(probs[i]), 4)} for i in animals[:3]]
 
     if novelty is not None and novelty > M.novelty["threshold"]:
         status, reason = "unknown", "novelty"
+    elif top == M.unfamiliar_idx:
+        status, reason = "unknown", "unfamiliar_class"
     elif conf < UNKNOWN_BELOW:
         status, reason = "unknown", "low_confidence"
     elif conf >= KNOWN_MIN and novelty is not None:
@@ -221,6 +234,7 @@ def health():
         "errors": M.errors,
         "warnings": M.warnings,
         "classes": M.classes,
+        "unfamiliar_class": M.classes[M.unfamiliar_idx] if M.unfamiliar_idx is not None else None,
         "input_size": M.size,
         "known_min_confidence": KNOWN_MIN,
         "unknown_below": UNKNOWN_BELOW,

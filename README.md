@@ -75,7 +75,7 @@ Both thresholds can be changed with environment variables on Render, without cod
 ```
 - `status` is `known`, `uncertain` or `unknown`.
 - For `unknown`, `label` is `null` and `top3` is empty.
-- `reason` is one of `confident`, `medium_confidence`, `no_novelty_check`, `novelty` or `low_confidence`.
+- `reason` is one of `confident`, `medium_confidence`, `no_novelty_check`, `novelty`, `unfamiliar_class` or `low_confidence`.
 - Invalid, corrupted, empty or oversized files return HTTP 400 or 413 with a `detail` message.
 - If `model.tflite` or `class_names.json` is missing, the server returns HTTP 503.
 
@@ -105,6 +105,35 @@ then upload the updated `novelty.npz` to `backend/`.
 To test the website by hand, zip a few images (`!zip -rq unknown_images.zip /content/unknown_images`),
 download them and upload them on the site.
 
+## Optional: train an 11th "unfamiliar" class
+Besides the novelty check, the model can learn an extra class called `unfamiliar` from non-animal images.
+`backend/make_unfamiliar_class.py` builds it (about 2,600 images, similar in size to one animal class) from
+Caltech-101, DTD textures, Oxford Flowers 102 and Imagenette. Categories that overlap the 10 animals are excluded.
+It also writes a **hold-out set** of image types that are never used for training, for honest testing.
+
+1. **Build the class straight into the dataset folder** (Colab, about 10–15 minutes):
+   ```python
+   from google.colab import drive; drive.mount('/content/drive')
+   %cd /content
+   !rm -rf Assignment_Efficient && git clone -q https://github.com/manishkumar-be/Assignment_Efficient.git
+   %cd /content/Assignment_Efficient/backend
+   !python make_unfamiliar_class.py --out /content/drive/MyDrive/Dataset/unfamiliar --holdout-out /content/unknown_holdout
+   ```
+2. **Retrain:** run `Assignment_Efficient.ipynb` again, unchanged. It finds 11 folders, trains 11 classes and saves an 11-name `class_names.json`.
+3. **Convert and rebuild the novelty check** (the `unfamiliar` folder is left out of the novelty file automatically):
+   ```python
+   !cp /content/drive/MyDrive/Animal_Classifier_Model/animal_classifier.keras /content/drive/MyDrive/Animal_Classifier_Model/class_names.json .
+   !pip install -q -r requirements.txt
+   !python convert_to_tflite.py animal_classifier.keras model.tflite
+   !python build_novelty.py --model animal_classifier.keras --data /content/Animal_Project/train --calib-data /content/Animal_Project/val
+   !python evaluate_unknown.py --known /content/Animal_Project/test --unknown /content/unknown_holdout
+   ```
+4. **Upload** `model.tflite`, `class_names.json` and `novelty.npz` to `backend/`.
+   `model.tflite` is over GitHub's 25 MB web-upload limit, so push it with VS Code (Source Control → Sync Changes) or Git.
+
+The backend needs no code change. When the top class is `unfamiliar`, the result is **unknown** (`reason: "unfamiliar_class"`),
+and `unfamiliar` never appears as an animal name or in the top 3. The class name can be changed with the `UNFAMILIAR_CLASS` environment variable.
+
 ## Repository layout
 ```
 Assignment_Efficient/
@@ -116,6 +145,7 @@ Assignment_Efficient/
 │   ├── requirements.txt
 │   ├── build_novelty.py         creates novelty.npz (unknown check)
 │   ├── make_unknown_set.py      builds a test set of unfamiliar images (Caltech-101)
+│   ├── make_unfamiliar_class.py builds an 11th 'unfamiliar' training class + hold-out set
 │   ├── evaluate_unknown.py      measures known / review / unknown rates on real photos
 │   ├── convert_to_tflite.py     re-creates model.tflite after retraining
 │   ├── animal_classifier.keras  ← upload here (saved by the notebook)
