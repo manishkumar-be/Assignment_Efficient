@@ -1,7 +1,9 @@
 """
 Animal classifier web app: serves the page at "/" and the model at "/predict".
 
-Files needed next to this one: model.tflite, class_names.json, static/index.html
+Files needed next to this one (backend/): model.tflite, class_names.json
+Optional: novelty.npz (unknown check). The page is ../frontend/index.html; it is served
+at "/" when present, and can also be hosted on its own (e.g. Vercel).
 
 Every prediction gets one of three answers:
     looks unlike all training photos (novelty.npz) -> "Unknown class: Unfamiliar object."
@@ -12,7 +14,7 @@ novelty.npz (from build_novelty.py) is optional but strongly recommended: a clos
 model is often very confident on things it has never seen. Confidence thresholds can be
 changed with environment variables, without retraining.
 
-Run locally:  uvicorn app:app --reload   then open http://127.0.0.1:8000
+Run locally (inside backend/):  uvicorn app:app --reload   then open http://127.0.0.1:8000
 """
 import io
 import json
@@ -100,9 +102,15 @@ def classify(x: np.ndarray) -> dict:
     }
 
 
+PAGE = next((p for p in [HERE.parent / "frontend" / "index.html", HERE / "index.html"]
+             if p.exists()), None)
+
+
 @app.get("/")
 def page():
-    return FileResponse(HERE / "static" / "index.html")
+    if PAGE is None:
+        return {"status": "ok", "message": "API is running. POST an image to /predict."}
+    return FileResponse(PAGE)
 
 
 @app.get("/health")

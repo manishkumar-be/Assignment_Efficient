@@ -63,9 +63,11 @@
 </main>
 
 <script>
-  // Same server by default. If this page is hosted elsewhere (e.g. Vercel),
-  // set API_URL to the Render address or open the page with ?api=https://...onrender.com
-  const API_URL = (new URLSearchParams(location.search).get("api") || "").replace(/\/$/, "");
+  // Backend address. Leave "" when the backend serves this page (Render).
+  // If this page is hosted separately (e.g. Vercel), put your Render URL here,
+  // e.g. "https://animal-classifier.onrender.com", or open the page with ?api=<that URL>
+  const BACKEND_URL = "";
+  const API_URL = (new URLSearchParams(location.search).get("api") || BACKEND_URL).replace(/\/$/, "");
 
   const drop = document.getElementById("drop");
   const input = document.getElementById("file");

@@ -55,33 +55,41 @@ Why the extra check: a softmax classifier always spreads 100% over its 10 classe
 In testing, a random-noise image came out as "Butterfly 98%" on confidence alone.
 With the novelty check, the same image is correctly flagged as unknown.
 
-## Files
-| File | Purpose |
-|---|---|
-| `Assignment_Efficient.ipynb` | Training and evaluation notebook (Google Colab) |
-| `animal_classifier.keras`, `class_names.json` | Trained model and class order, saved by the notebook |
-| `model.tflite` | The same model converted to TensorFlow Lite for the web server (outputs match Keras to within 1e-6) |
-| `app.py`, `static/index.html` | Web app: upload page at `/`, API at `/predict`, status at `/health` |
-| `build_novelty.py` | Creates `novelty.npz` for the unknown check |
-| `convert_to_tflite.py` | Re-creates `model.tflite` after retraining |
-| `requirements.txt`, `render.yaml` | Deployment on Render |
+## Repository layout
+```
+Assignment_Efficient/
+├── Assignment_Efficient.ipynb   training + evaluation notebook (Google Colab)
+├── render.yaml                  Render deployment settings
+├── backend/                     Python API (FastAPI + TensorFlow Lite)
+│   ├── app.py                   /predict, /health, and serves the frontend at /
+│   ├── model.tflite             the trained model, converted for the server
+│   ├── requirements.txt
+│   ├── build_novelty.py         creates novelty.npz (unknown check)
+│   ├── convert_to_tflite.py     re-creates model.tflite after retraining
+│   ├── animal_classifier.keras  ← upload here (saved by the notebook)
+│   ├── class_names.json         ← upload here (saved by the notebook; required)
+│   └── novelty.npz              ← upload here after running build_novelty.py
+└── frontend/
+    └── index.html               upload page (served by the backend, or host on Vercel)
+```
+`model.tflite` is the same model as `animal_classifier.keras` (outputs match to within 1e-6), so the server doesn't need TensorFlow.
 
 ## Create the unknown check (`novelty.npz`) in Colab
 Re-run the notebook's split cell (same seed, so it gives the same split). Then run:
 ```python
 %cd /content
 !git clone https://github.com/manishkumar-be/Assignment_Efficient.git
-%cd Assignment_Efficient
+%cd Assignment_Efficient/backend
 !python build_novelty.py --model animal_classifier.keras \
     --data /content/Animal_Project/train --calib-data /content/Animal_Project/val
 from google.colab import files; files.download('novelty.npz')
 ```
-Then upload `novelty.npz` to this repo.
+Then upload `novelty.npz` into the `backend/` folder of this repo.
 
 ## Run locally
 ```bash
-pip install -r requirements.txt
-uvicorn app:app --reload        # open http://127.0.0.1:8000
+pip install -r backend/requirements.txt
+uvicorn app:app --app-dir backend --reload        # open http://127.0.0.1:8000
 ```
 
 ## Deploy on Render (free)
@@ -90,3 +98,8 @@ uvicorn app:app --reload        # open http://127.0.0.1:8000
 3. The confidence thresholds can be changed in Render's environment settings (`KNOWN_MIN_CONFIDENCE`, `UNKNOWN_BELOW`).
 
 The free plan sleeps after 15 idle minutes, so the first request afterwards takes about a minute.
+
+## Optional: frontend on Vercel
+The backend already serves the page. To also host the page on Vercel, set `BACKEND_URL` in `frontend/index.html`
+to your Render URL, then on vercel.com choose **Add New → Project**, select this repo,
+set Root Directory to `frontend` and Framework to *Other*, and deploy.
