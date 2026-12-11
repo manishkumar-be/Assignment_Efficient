@@ -1,0 +1,16 @@
+# Render Blueprint: New > Blueprint > pick this repo.
+services:
+  - type: web
+    name: animal-classifier
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: KNOWN_MIN_CONFIDENCE   # at or above this: "Known class"
+        value: "0.80"
+      - key: UNKNOWN_BELOW          # below this: "Unknown class"; in between: human review
+        value: "0.50"

@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Animal Classifier</title>
+<style>
+  :root { --bg:#f5f4f0; --card:#fff; --ink:#1c1c1a; --muted:#6c6b66; --line:#e2e0da;
+          --known:#1e7a4c; --unknown:#b42318; --uncertain:#9a5b00; --bar:#d9d6cf; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+         background:var(--bg); color:var(--ink); }
+  main { max-width:620px; margin:40px auto; padding:0 18px; }
+  h1 { font-size:1.65rem; margin:0 0 4px; letter-spacing:-.01em; }
+  .sub { color:var(--muted); margin:0 0 22px; }
+  #drop { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:8px;
+          min-height:220px; border:2px dashed var(--line); border-radius:16px; background:var(--card);
+          padding:20px; text-align:center; cursor:pointer; transition:border-color .15s, background .15s; }
+  #drop:hover, #drop.over { border-color:#8b887f; background:#fbfaf7; }
+  #drop img { max-width:100%; max-height:340px; border-radius:10px; }
+  #drop .hint { color:var(--muted); }
+  #drop .big { font-weight:600; }
+  input[type=file] { display:none; }
+  #result { display:none; margin-top:18px; background:var(--card); border:1px solid var(--line);
+            border-radius:16px; padding:18px 20px; }
+  #result .msg { font-size:1.2rem; font-weight:650; }
+  #result.known .msg { color:var(--known); }
+  #result.unknown .msg { color:var(--unknown); }
+  #result.uncertain .msg { color:var(--uncertain); }
+  #result.busy .msg { color:var(--muted); font-weight:500; }
+  .bars { margin-top:14px; display:grid; gap:8px; }
+  .row { display:grid; grid-template-columns:90px 1fr 52px; align-items:center; gap:10px; font-size:.92rem; }
+  .row .track { height:10px; background:#efede8; border-radius:6px; overflow:hidden; }
+  .row .fill { height:100%; background:var(--bar); border-radius:6px; }
+  .row:first-child .fill { background:#5d5a52; }
+  .row .pct { text-align:right; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .legend { margin-top:26px; color:var(--muted); font-size:.85rem; }
+  .legend b { color:var(--ink); font-weight:600; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Animal Classifier</h1>
+  <p class="sub">Butterfly, cat, chicken, cow, dog, elephant, horse, sheep, spider and squirrel.
+     Anything else should come back as unknown.</p>
+
+  <label id="drop" for="file">
+    <span class="big">Drop a photo here</span>
+    <span class="hint">or click to choose one</span>
+  </label>
+  <input id="file" type="file" accept="image/*">
+
+  <section id="result" role="status" aria-live="polite">
+    <div class="msg"></div>
+    <div class="bars"></div>
+  </section>
+
+  <p class="legend" id="legend">
+    <b>Known</b>: confident match. <b>Uncertain</b>: needs a person to check.
+    <b>Unknown</b>: not one of the ten animals.
+    The free server sleeps when idle, so the first photo can take up to a minute.
+  </p>
+</main>
+
+<script>
+  // Same server by default. If this page is hosted elsewhere (e.g. Vercel),
+  // set API_URL to the Render address or open the page with ?api=https://...onrender.com
+  const API_URL = (new URLSearchParams(location.search).get("api") || "").replace(/\/$/, "");
+
+  const drop = document.getElementById("drop");
+  const input = document.getElementById("file");
+  const result = document.getElementById("result");
+  const msgEl = result.querySelector(".msg");
+  const barsEl = result.querySelector(".bars");
+
+  function show(cls, msg) {
+    result.className = cls;
+    result.style.display = "block";
+    msgEl.textContent = msg;
+    barsEl.innerHTML = "";
+  }
+
+  function bars(top3) {
+    for (const t of top3) {
+      const row = document.createElement("div");
+      row.className = "row";
+      const pct = (t.probability * 100).toFixed(1) + "%";
+      row.innerHTML = `<span></span><div class="track"><div class="fill"></div></div><span class="pct"></span>`;
+      row.children[0].textContent = t.label.charAt(0).toUpperCase() + t.label.slice(1);
+      row.querySelector(".fill").style.width = (t.probability * 100) + "%";
+      row.children[2].textContent = pct;
+      barsEl.appendChild(row);
+    }
+  }
+
+  async function classify(file) {
+    if (!file || !file.type.startsWith("image/")) return show("unknown", "Please choose an image file.");
+    drop.innerHTML = "";
+    const img = document.createElement("img");
+    img.src = URL.createObjectURL(file);
+    img.alt = "Selected photo";
+    drop.appendChild(img);
+    show("busy", "Classifying…");
+    const body = new FormData();
+    body.append("file", file);
+    try {
+      const r = await fetch(API_URL + "/predict", { method: "POST", body });
+      const j = await r.json();
+      if (!r.ok) return show("unknown", "Error: " + (j.detail || r.status));
+      show(j.status, j.message);
+      bars(j.top3);
+    } catch (e) {
+      show("unknown", "Could not reach the server. It may be waking up; try again in a minute.");
+    }
+  }
+
+  input.addEventListener("change", () => classify(input.files[0]));
+  ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => {
+    e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => {
+    e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", e => classify(e.dataTransfer.files[0]));
+</script>
+</body>
+</html>
