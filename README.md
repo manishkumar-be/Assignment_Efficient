@@ -81,6 +81,30 @@ Both thresholds can be changed with environment variables on Render, without cod
 
 `GET /health` shows the thresholds, whether the novelty check is active, and any loading errors or warnings.
 
+## Test with unfamiliar images
+`backend/make_unknown_set.py` builds a test set of images that are *not* among the 10 classes, from
+[Caltech-101](https://doi.org/10.22002/D1.20086) (downloaded by TensorFlow Datasets, about 131 MB):
+- `objects/`: everyday objects, vehicles, food, plants, faces and scenes;
+- `other_animals/`: kangaroo, llama, panda, crab and similar. These are harder, because they look like animals.
+
+Categories that overlap the trained classes (butterfly, elephant, dalmatian, rooster, cartoon cat and dog) are excluded.
+`backend/evaluate_unknown.py` runs the website's exact decision rules on your animal test photos and on these unknown images.
+It reports how many of each become known / review / unknown, and suggests novelty thresholds.
+
+In Colab (after re-running the notebook's split cell):
+```python
+%cd /content
+!rm -rf Assignment_Efficient && git clone -q https://github.com/manishkumar-be/Assignment_Efficient.git
+%cd /content/Assignment_Efficient/backend
+!pip install -q -r requirements.txt
+!python make_unknown_set.py --out /content/unknown_images --per-class 20
+!python evaluate_unknown.py --known /content/Animal_Project/test --unknown /content/unknown_images
+```
+To change the novelty threshold, re-run with `--set-threshold 0.62` (or another value from the printed options),
+then upload the updated `novelty.npz` to `backend/`.
+To test the website by hand, zip a few images (`!zip -rq unknown_images.zip /content/unknown_images`),
+download them and upload them on the site.
+
 ## Repository layout
 ```
 Assignment_Efficient/
@@ -91,6 +115,8 @@ Assignment_Efficient/
 │   ├── model.tflite             the trained model, converted for the server
 │   ├── requirements.txt
 │   ├── build_novelty.py         creates novelty.npz (unknown check)
+│   ├── make_unknown_set.py      builds a test set of unfamiliar images (Caltech-101)
+│   ├── evaluate_unknown.py      measures known / review / unknown rates on real photos
 │   ├── convert_to_tflite.py     re-creates model.tflite after retraining
 │   ├── animal_classifier.keras  ← upload here (saved by the notebook)
 │   ├── class_names.json         ← upload here (saved by the notebook; required)
