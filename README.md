@@ -46,14 +46,40 @@ The data was split 70 / 15 / 15 with `split-folders` (seed 42): 18,334 train, 3,
 Cow and sheep are the hardest classes; they are most often confused with each other.
 
 ## How the three answers are chosen
-1. **Unknown:** the photo is far from all training photos in the model's feature space (needs `novelty.npz`, see below),
-   or the top confidence is below 50%.
-2. **Known:** the top confidence is at least 80%.
-3. **Uncertain, needs human review:** anything in between.
+For every image the backend:
+1. runs the TFLite model to get the class probabilities and the image's features;
+2. runs the **novelty check** (`novelty.npz`): if the image is too far from all training photos → **unknown**,
+   whatever the confidence;
+3. otherwise, confidence below **30%** → **unknown**;
+4. otherwise, confidence of **80% or more** → **known**;
+5. otherwise → **uncertain** (needs human review).
 
-Why the extra check: a softmax classifier always spreads 100% over its 10 classes, so it can be very confident about things it has never seen.
-In testing, a random-noise image came out as "Butterfly 98%" on confidence alone.
-With the novelty check, the same image is correctly flagged as unknown.
+| Result | Page shows |
+|---|---|
+| **known** (green) | Photo, animal and confidence (e.g. "Dog – 95%"), "Animal successfully identified." |
+| **uncertain** (yellow) | Photo, top animal and confidence, the top 3 possibilities, "Prediction is uncertain. Human verification is recommended." |
+| **unknown** (red) | Photo and "Unfamiliar object detected…". No animal name is shown. |
+
+Softmax confidence alone is never treated as proof. In testing, random noise got "Butterfly 98%" from the classifier, but the novelty check flags it as unknown.
+If `novelty.npz` is missing or doesn't match the model, the server still runs, but a confident result is downgraded to **uncertain**, and `/health` explains why.
+
+Both thresholds can be changed with environment variables on Render, without code changes:
+`KNOWN_MIN_CONFIDENCE` (default `0.80`) and `UNKNOWN_BELOW` (default `0.30`).
+
+### API
+`POST /predict` takes a multipart form field `file` with the image. It answers:
+```json
+{"status": "known", "message": "Animal successfully identified.", "label": "dog", "confidence": 0.9512,
+ "top3": [{"label": "dog", "probability": 0.9512}, {"label": "cat", "probability": 0.03}, {"label": "horse", "probability": 0.01}],
+ "reason": "confident", "novelty": 0.31}
+```
+- `status` is `known`, `uncertain` or `unknown`.
+- For `unknown`, `label` is `null` and `top3` is empty.
+- `reason` is one of `confident`, `medium_confidence`, `no_novelty_check`, `novelty` or `low_confidence`.
+- Invalid, corrupted, empty or oversized files return HTTP 400 or 413 with a `detail` message.
+- If `model.tflite` or `class_names.json` is missing, the server returns HTTP 503.
+
+`GET /health` shows the thresholds, whether the novelty check is active, and any loading errors or warnings.
 
 ## Repository layout
 ```
@@ -68,7 +94,7 @@ Assignment_Efficient/
 │   ├── convert_to_tflite.py     re-creates model.tflite after retraining
 │   ├── animal_classifier.keras  ← upload here (saved by the notebook)
 │   ├── class_names.json         ← upload here (saved by the notebook; required)
-│   └── novelty.npz              ← upload here after running build_novelty.py
+│   └── novelty.npz              reference features for the unfamiliar-image check
 └── frontend/
     └── index.html               upload page (served by the backend, or host on Vercel)
 ```

@@ -22,17 +22,35 @@
   #drop .big { font-weight:600; }
   input[type=file] { display:none; }
   #result { display:none; margin-top:18px; background:var(--card); border:1px solid var(--line);
-            border-radius:16px; padding:18px 20px; }
-  #result .msg { font-size:1.2rem; font-weight:650; }
-  #result.known .msg { color:var(--known); }
-  #result.unknown .msg { color:var(--unknown); }
-  #result.uncertain .msg { color:var(--uncertain); }
-  #result.busy .msg { color:var(--muted); font-weight:500; }
-  .bars { margin-top:14px; display:grid; gap:8px; }
-  .row { display:grid; grid-template-columns:90px 1fr 52px; align-items:center; gap:10px; font-size:.92rem; }
-  .row .track { height:10px; background:#efede8; border-radius:6px; overflow:hidden; }
+            border-left:6px solid var(--line); border-radius:16px; padding:18px 20px; }
+  #result.known     { border-color:#cfe6d9; border-left-color:var(--known);     background:#f3faf6; }
+  #result.uncertain { border-color:#f0e0bf; border-left-color:var(--uncertain); background:#fdf8ee; }
+  #result.unknown   { border-color:#f3d3cf; border-left-color:var(--unknown);   background:#fdf3f2; }
+  #result.error     { border-left-color:#8b887f; }
+  .res-head { display:flex; align-items:center; gap:8px; font-size:.78rem; font-weight:700;
+              letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+  .icon { width:22px; height:22px; border-radius:50%; display:none; place-items:center;
+          color:#fff; font-size:.8rem; font-weight:700; line-height:1; flex:none; }
+  #result.known .icon     { display:grid; background:var(--known); }
+  #result.uncertain .icon { display:grid; background:var(--uncertain); }
+  #result.unknown .icon   { display:grid; background:var(--unknown); }
+  #result.known .res-head     { color:var(--known); }
+  #result.uncertain .res-head { color:var(--uncertain); }
+  #result.unknown .res-head   { color:var(--unknown); }
+  .res-body { display:flex; gap:16px; align-items:center; margin-top:12px; }
+  .thumb { width:84px; height:84px; object-fit:cover; border-radius:10px; flex:none; display:none;
+           border:1px solid var(--line); }
+  .title { font-size:1.45rem; font-weight:700; letter-spacing:-.01em; }
+  .title:empty { display:none; }
+  .msg { margin:2px 0 0; color:var(--ink); }
+  #result.busy .msg, #result.error .msg { color:var(--muted); }
+  .bars { margin-top:16px; display:grid; gap:8px; }
+  .bars:empty { display:none; }
+  .bars .cap { font-size:.82rem; color:var(--muted); font-weight:600; }
+  .row { display:grid; grid-template-columns:90px 1fr 56px; align-items:center; gap:10px; font-size:.92rem; }
+  .row .track { height:10px; background:#ece8df; border-radius:6px; overflow:hidden; }
   .row .fill { height:100%; background:var(--bar); border-radius:6px; }
-  .row:first-child .fill { background:#5d5a52; }
+  .row.first .fill { background:var(--uncertain); }
   .row .pct { text-align:right; color:var(--muted); font-variant-numeric:tabular-nums; }
   .legend { margin-top:26px; color:var(--muted); font-size:.85rem; }
   .legend b { color:var(--ink); font-weight:600; }
@@ -51,14 +69,23 @@
   <input id="file" type="file" accept="image/*">
 
   <section id="result" role="status" aria-live="polite">
-    <div class="msg"></div>
+    <div class="res-head"><span class="icon" aria-hidden="true"></span><span class="badge"></span></div>
+    <div class="res-body">
+      <img class="thumb" alt="Uploaded photo">
+      <div>
+        <div class="title"></div>
+        <p class="msg"></p>
+      </div>
+    </div>
     <div class="bars"></div>
   </section>
 
   <p class="legend" id="legend">
-    <b>Known</b>: confident match. <b>Uncertain</b>: needs a person to check.
-    <b>Unknown</b>: not one of the ten animals.
-    The free server sleeps when idle, so the first photo can take up to a minute.
+    <b>Identified</b>: looks like our training photos and confidence is at least
+    <span class="t-known">80</span>%. <b>Needs review</b>: confidence between
+    <span class="t-unknown">30</span>% and <span class="t-known">80</span>%.
+    <b>Unfamiliar</b>: does not look like any of the ten animals, or confidence is below
+    <span class="t-unknown">30</span>%. The free server sleeps when idle, so the first photo can take up to a minute.
   </p>
 </main>
 
@@ -72,49 +99,97 @@
   const drop = document.getElementById("drop");
   const input = document.getElementById("file");
   const result = document.getElementById("result");
+  const iconEl = result.querySelector(".icon");
+  const badgeEl = result.querySelector(".badge");
+  const thumbEl = result.querySelector(".thumb");
+  const titleEl = result.querySelector(".title");
   const msgEl = result.querySelector(".msg");
   const barsEl = result.querySelector(".bars");
 
-  function show(cls, msg) {
-    result.className = cls;
+  const STATES = {
+    known:     { badge: "Animal identified", icon: "\u2713",
+                 msg: "Animal successfully identified." },
+    uncertain: { badge: "Needs human review", icon: "!",
+                 msg: "Prediction is uncertain. Human verification is recommended." },
+    unknown:   { badge: "Unfamiliar object", icon: "\u2715",
+                 msg: "Unfamiliar object detected. This image does not appear to belong to our supported animal categories." },
+  };
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const pct = p => (p * 100).toFixed(1) + "%";
+  let photoURL = null;
+
+  function render(state, { badge = "", icon = "", title = "", msg = "", photo = false } = {}) {
+    result.className = state;
     result.style.display = "block";
+    iconEl.textContent = icon;
+    badgeEl.textContent = badge;
+    titleEl.textContent = title;
     msgEl.textContent = msg;
     barsEl.innerHTML = "";
+    thumbEl.style.display = photo && photoURL ? "block" : "none";
+    if (photo && photoURL) thumbEl.src = photoURL;
   }
 
-  function topOne(j) {
-    // Only the single best class; hidden for "unknown", where a guess would mislead.
-    if (j.status === "unknown" || !j.top3 || !j.top3.length) return;
-    const t = j.top3[0];
-    const row = document.createElement("div");
-    row.className = "row";
-    row.innerHTML = `<span></span><div class="track"><div class="fill"></div></div><span class="pct"></span>`;
-    row.children[0].textContent = t.label.charAt(0).toUpperCase() + t.label.slice(1);
-    row.querySelector(".fill").style.width = (t.probability * 100) + "%";
-    row.children[2].textContent = (t.probability * 100).toFixed(1) + "%";
-    barsEl.appendChild(row);
+  function topThree(top3) {
+    const c = document.createElement("div");
+    c.className = "cap";
+    c.textContent = "Top 3 possible animals";
+    barsEl.appendChild(c);
+    top3.forEach((t, i) => {
+      const row = document.createElement("div");
+      row.className = "row" + (i === 0 ? " first" : "");
+      row.innerHTML = `<span></span><div class="track"><div class="fill"></div></div><span class="pct"></span>`;
+      row.children[0].textContent = cap(t.label);
+      row.querySelector(".fill").style.width = (t.probability * 100) + "%";
+      row.children[2].textContent = pct(t.probability);
+      barsEl.appendChild(row);
+    });
+  }
+
+  function showPrediction(j) {
+    const s = STATES[j.status];
+    if (!s) return render("error", { badge: "Error", msg: "Unexpected response from the server." });
+    if (j.status === "unknown") {
+      // never show an animal name as the answer for an unfamiliar image
+      return render("unknown", { badge: s.badge, icon: s.icon, title: "Unfamiliar object", msg: s.msg, photo: true });
+    }
+    render(j.status, { badge: s.badge, icon: s.icon, msg: s.msg, photo: true,
+                       title: `${cap(j.label)} \u2013 ${Math.round(j.confidence * 100)}%` });
+    if (j.status === "uncertain" && j.top3 && j.top3.length) topThree(j.top3);
   }
 
   async function classify(file) {
-    if (!file || !file.type.startsWith("image/")) return show("unknown", "Please choose an image file.");
+    if (!file || (file.type && !file.type.startsWith("image/")))
+      return render("error", { badge: "Not an image", msg: "Please choose an image file (JPG, PNG or WebP)." });
+    if (photoURL) URL.revokeObjectURL(photoURL);
+    photoURL = URL.createObjectURL(file);
     drop.innerHTML = "";
     const img = document.createElement("img");
-    img.src = URL.createObjectURL(file);
+    img.src = photoURL;
     img.alt = "Selected photo";
     drop.appendChild(img);
-    show("busy", "Classifying…");
+    render("busy", { badge: "Working", msg: "Classifying\u2026" });
     const body = new FormData();
     body.append("file", file);
     try {
       const r = await fetch(API_URL + "/predict", { method: "POST", body });
-      const j = await r.json();
-      if (!r.ok) return show("unknown", "Error: " + (j.detail || r.status));
-      show(j.status, j.message);
-      topOne(j);
+      let j = {};
+      try { j = await r.json(); } catch (_) {}
+      if (!r.ok) return render("error", { badge: "Could not classify", msg: j.detail || `Server error (${r.status}).` });
+      showPrediction(j);
     } catch (e) {
-      show("unknown", "Could not reach the server. It may be waking up; try again in a minute.");
+      render("error", { badge: "Server unreachable",
+                        msg: "Could not reach the server. It may be waking up; try again in a minute." });
     }
   }
+
+  // keep the legend in step with the server's thresholds
+  fetch(API_URL + "/health").then(r => r.json()).then(h => {
+    if (typeof h.known_min_confidence === "number")
+      document.querySelectorAll(".t-known").forEach(e => e.textContent = Math.round(h.known_min_confidence * 100));
+    if (typeof h.unknown_below === "number")
+      document.querySelectorAll(".t-unknown").forEach(e => e.textContent = Math.round(h.unknown_below * 100));
+  }).catch(() => {});
 
   input.addEventListener("change", () => classify(input.files[0]));
   ["dragenter", "dragover"].forEach(ev => drop.addEventListener(ev, e => {

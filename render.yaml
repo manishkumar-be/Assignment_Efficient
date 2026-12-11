@@ -10,7 +10,7 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.8
-      - key: KNOWN_MIN_CONFIDENCE   # at or above this: "Known class"
+      - key: KNOWN_MIN_CONFIDENCE   # at or above this (and passes the novelty check): "known"
         value: "0.80"
-      - key: UNKNOWN_BELOW          # below this: "Unknown class"; in between: human review
-        value: "0.50"
+      - key: UNKNOWN_BELOW          # below this: "Unfamiliar object"; in between: human review
+        value: "0.30"
